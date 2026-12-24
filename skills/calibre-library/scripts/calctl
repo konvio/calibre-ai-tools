@@ -1,0 +1,5 @@
+#!/bin/sh
+# Runs calctl.py with the Python that ships inside Calibre, so there is nothing else to install.
+here=$(dirname "$(readlink -f "$0")")
+debug=$(command -v calibre-debug || echo /Applications/calibre.app/Contents/MacOS/calibre-debug)
+exec "$debug" -e "$here/calctl.py" -- "$@"
