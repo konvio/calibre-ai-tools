@@ -1,5 +1,8 @@
 # What each reader needs
 
+The main targets are a Kobo and a Kindle running Verso. For any other, first look under "Readers" in the
+owner's rules, then follow [Another device](#another-device).
+
 A book is ready when it has a title, a real author, a cover, at least one topic in `#collections`, and a
 series if the owner's rules give it one. Find books that are not ready:
 
@@ -37,3 +40,19 @@ The tags in the library stay as they are.
 - After a change, send the book again. Verso replaces the file and keeps the reading position. It
   ignores updates that come without the file.
 - Verso hides a genre that only one book on the Kindle has.
+
+## Another device
+
+1. **Ask** which device and app it is, how books get there (USB, Calibre's wireless connection, copied
+   files, a sync service), and which sections the user browses by.
+2. **Find out where it reads series and topics from**, in its documentation or source code:
+   - *Its own database, which a Calibre device driver fills*: look for series and collections options in
+     "Configure this device".
+   - *Inside the book file*: Calibre writes the series and the tags into the copy it sends. To show topics,
+     add a plugboard for that device from `{#collections}` to `tags`. The plugboard page names the
+     connected device.
+   - *Folder names*: use the save template in the device's settings, such as `{series}/{title}`.
+3. **Try it** with two or three books that share a series and a topic. Done when the user confirms that
+   both show on the device. Only then send the rest.
+4. **Save it** under "Readers" in the owner's rules, with their yes: how books get there, the Calibre
+   settings, and when a changed book must be sent again.

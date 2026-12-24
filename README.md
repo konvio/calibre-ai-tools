@@ -4,10 +4,13 @@ Lets an AI agent, such as Claude Code or ChatGPT's Codex, look after a
 [Calibre](https://calibre-ebook.com) library. It has three goals:
 
 1. **Manage the library**: series, collections, tags, authors, covers, identifiers and virtual libraries.
-2. **Give each reader the metadata it needs**, so series and topics show up on a Kobo and on a Kindle
-   running [Verso](https://github.com/ShaderCompilation/Verso).
+2. **Give each reader the metadata it needs**, so series and topics show up on the device.
 3. **Show before changing**: the agent presents the exact changes, old and new values, and waits for
    your yes before anything is written to Calibre's database.
+
+It is built mainly for two readers: a Kobo, and a Kindle running
+[Verso](https://github.com/ShaderCompilation/Verso). You can adapt it to any other device, because only
+the reader guide and your own rules mention devices. See [Your rules and readers](#your-rules-and-readers).
 
 This repository holds only the tooling. It contains no books and no library data, and it is not
 affiliated with Calibre, Kobo, Amazon or Verso.
@@ -60,10 +63,16 @@ With Calibre closed, add the column used for collections, once per library:
 
 In Calibre's "Check library" window, add `.claude`, `.agents` and `AGENTS.md` to the names to ignore.
 
-### Your own rules
+### Your rules and readers
 
-How you use series and topics is up to you. Copy `skills/calibre-library/assets/library.example.md` to
-`.claude/library.md` and edit it, or ask the agent to write it with you. Git ignores that file.
+How you use series and topics, and which devices you read on, is up to you. Copy
+`skills/calibre-library/assets/library.example.md` to `.claude/library.md` and edit it, or ask the agent
+to write it with you. Git ignores that file.
+
+The settings for a Kobo and for a Kindle with Verso are in the
+[reader guide](skills/calibre-library/references/readers.md). For any other device, name it to the agent.
+It follows the steps under "Another device" there: find out where the device reads series and topics
+from, try a few books, and save what works in your `library.md`.
 
 ### Codex
 
@@ -86,9 +95,10 @@ cannot use this.
 
 - `CLAUDE.md`: ground rules for any AI session opened in the library, for Codex too
 - `skills/calibre-library/SKILL.md`: how the agent works, and the change format
-- `skills/calibre-library/references/readers.md`: what a Kobo and a Kindle with Verso need, and their Calibre settings
+- `skills/calibre-library/references/readers.md`: the Calibre settings for a Kobo and a Kindle with Verso, and how to
+  add another device
 - `skills/calibre-library/references/server-mode.md`: writing while Calibre is open
-- `skills/calibre-library/assets/library.example.md`: a starting point for your own rules
+- `skills/calibre-library/assets/library.example.md`: a template for your own rules and readers
 - `skills/calibre-library/scripts/calctl`: the tool
 
 Plans and backups are kept outside the library, in `~/Library/Application Support/calctl`.
