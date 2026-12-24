@@ -1,0 +1,38 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 5 * * 1' # calctl uses Calibre's internal code, so a new Calibre can break it
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: pipx run ruff==0.17.8 check --select E4,E7,E9,F,W,B --ignore B904,B905 skills
+      - run: shellcheck skills/calibre-library/scripts/calctl
+      - run: pipx run --spec skills-ref==0.1.1 agentskills validate skills/calibre-library
+
+  selftest:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: brew install --cask calibre
+      - run: calibre-debug -e skills/calibre-library/scripts/selftest.py

@@ -9,6 +9,12 @@ How it stays safe:
   * `undo` turns an applied plan into a reverse plan.
 """
 
+import sys
+
+if sys.platform != 'darwin':
+    # Elsewhere Calibre locks its library in other ways, and nothing here has been tested with them
+    sys.exit('ERROR: calctl supports macOS only.')
+
 import argparse
 import contextlib
 import fcntl
@@ -20,7 +26,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
@@ -49,6 +54,7 @@ DERIVED = {'folder'}  # Calibre computes these, so they are shown but never comp
 
 READ_ONLY = {'list', 'search', 'show_metadata', 'custom_columns', 'list_categories', 'fts_search', 'export', 'catalog'}
 TOOLING = '.claude,.agents,AGENTS.md'  # our own files in the library folder, for check_library to skip
+RULES = '.claude/library.md'  # how this library is organised, written by its owner
 PLAN_ONLY = {'set_metadata', 'set_custom', 'items', 'virtual_libraries', 'saved_searches'}
 
 
@@ -174,7 +180,7 @@ def make_backup(lib, reason):
     return dest
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _cover_name(path, mtime, size):
     data = Path(path).read_bytes()
     fmt, w, h = identify(data)
@@ -646,7 +652,7 @@ def print_plan(plan):
         return
     print_diff(diff)
     books = len({e['name'] for e in diff if e['kind'] == 'book'})
-    print(f'\nPlan {plan["id"]}: {books} books changed, {len(plan["commands"])} calibredb commands. Nothing has been written yet.')
+    print(f'\nPlan {plan["id"]}: books to change: {books}, calibredb commands: {len(plan["commands"])}. Nothing has been written yet.')
     if plan['side_effects']:
         print('\nWARNING: Calibre would also make these changes, which were not asked for:')
         print_diff(plan['side_effects'])
@@ -946,6 +952,8 @@ def cmd_status(lib, a):
         print(f'{label}: ' + (', '.join(f'{k} ({v})' for k, v in s[kind].items()) or 'none'))
     backups = [p for p in (state_dir() / 'backups').iterdir() if p.is_dir()]
     print(f'Backups:  {len(backups)} in {state_dir() / "backups"}')
+    rules = lib / RULES
+    print(f'Rules:    {rules if rules.is_file() else f"none yet ({rules})"}')
     for p in all_plans():
         if p['status'] in ('applying', 'failed'):
             print(f'UNFINISHED: {p["id"]} stopped at {p["progress"]}/{len(p["commands"])}. Continue with apply, or undo it.')
@@ -990,21 +998,36 @@ def cmd_restore(lib, a):
     print('Restored.')
 
 
+def replaces_file(lib, opts, args):
+    """Whether add_format would write over a file. Calibre keeps no copy of the old one."""
+    if getattr(opts, 'as_extra_data_file', False):
+        return True
+    if len(args) < 2 or not args[0].isdigit():
+        return False  # calibredb will refuse this
+    with Snapshot(lib / 'metadata.db') as snap:
+        book = int(args[0])
+        return book in snap.api.all_book_ids() and Path(args[1]).suffix[1:].upper() in snap.formats(book)
+
+
 def cmd_run(lib, a):
     argv = a.argv[1:] if a.argv[:1] == ['--'] else a.argv
     if not argv or argv[0] not in COMMANDS:
         raise Fail(f'Give a calibredb command: {", ".join(COMMANDS)}')
-    if any(x.startswith(('--with-library', '--library-path')) for x in argv):
-        raise Fail('The library is chosen automatically, so leave out --with-library.')
     name = argv[0]
-    if name == 'check_library' and not any(x.startswith(('-n', '--ignore_names')) for x in argv):
+    # Calibre's own parser, because it also accepts shortened options such as --perm
+    opts, args = option_parser_for(name, argv[1:])().parse_args(['calibredb', *argv[1:]])
+    if opts.library_path:
+        raise Fail('The library is chosen automatically, so leave out --with-library.')
+    if name == 'check_library' and not opts.ignore_names:
         argv += ['-n', TOOLING]
     if name in PLAN_ONLY:
         raise Fail(f'Use "calctl plan" instead of {name}: it shows a diff, verifies the result and can be undone.')
     destructive = (
         name in ('remove_custom_column', 'restore_database')
-        or (name == 'remove' and '--permanent' in argv)
-        or (name == 'trash' and {'delete', 'empty'} & set(argv))
+        or (name == 'remove' and opts.permanent)
+        or (name == 'trash' and {'delete', 'empty'} & set(args))
+        or (name == 'add' and opts.automerge == 'overwrite')
+        or (name == 'add_format' and opts.replace and replaces_file(lib, opts, args[1:]))
     )
     if destructive and not a.permanent:
         raise Fail(f'"{" ".join(argv)}" destroys data for good. Get a clear yes from the user, then add --permanent before "--".')
@@ -1024,7 +1047,7 @@ def cmd_run(lib, a):
             'id': new_id(title), 'title': title, 'kind': 'run', 'status': 'failed (exit code)' if rc else 'done', 'library': str(lib),
             'created': time.strftime('%Y-%m-%d %H:%M:%S'), 'commands': [argv], 'progress': 1, 'diff': diff, 'backup': str(backup),
         })
-        print('\nChanges in the library:' if diff else '\nNo changes in the library database.')
+        print('\nChanges in the library:' if diff else '\nNo changes in the library database. Book files are not compared.')
         print_diff(diff)
         sys.exit(rc)
 

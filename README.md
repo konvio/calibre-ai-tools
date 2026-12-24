@@ -9,23 +9,48 @@ Lets an AI agent, such as Claude Code or ChatGPT's Codex, look after a
 3. **Show before changing**: the agent presents the exact changes, old and new values, and waits for
    your yes before anything is written to Calibre's database.
 
-This repository holds only the tooling. It contains no books and no library data.
+This repository holds only the tooling. It contains no books and no library data, and it is not
+affiliated with Calibre, Kobo, Amazon or Verso.
 
 ## How it works
 
 `calctl` wraps `calibredb`. It dry-runs every change on a snapshot and shows the exact diff, takes a
 backup, writes, verifies the result, and can undo it. Waiting for your yes is a rule in the agent's
-instructions. `calctl` itself does not ask. It runs on the Python inside Calibre, so there
-is nothing else to install. It has been tested on macOS with Calibre 9.21.
+instructions. `calctl` itself does not ask, except that it refuses commands that destroy data for good
+unless they are run with `--permanent`.
+
+You ask in plain words, such as "put my Manning books in one series". The agent then shows you
+something like this, and applies it after your yes:
+
+```
+[12] Grokking Algorithms
+    series: (empty)  ->  Manning
+    series_index: (empty)  ->  1.0
+
+Plan 20260105-101500-manning-series: books to change: 1, calibredb commands: 1. Nothing has been written yet.
+```
+
+Backups cover Calibre's database, not the book files, so keep your own backup of the library folder.
+
+## Requirements
+
+- macOS. `calctl` refuses to run elsewhere, because Calibre locks its library differently there.
+- Calibre 9.21 or a later version that passes the self-test. `calctl` runs on the Python inside Calibre, so there is nothing else to install.
+- Claude Code, or Codex. The Codex setup follows its documentation and is tested against an imitation of
+  its sandbox, not yet in Codex itself.
 
 ## Install
 
-Clone it as the `.claude` folder of a library, then open Claude Code in the library folder:
+Clone it as the `.claude` folder of your library, then open Claude Code in the library folder. If your
+library is somewhere else, change the path:
 
 ```sh
-git clone git@github.com:konvio/calibre-ai-tools.git "$HOME/Calibre Library/.claude"
+git clone https://github.com/konvio/calibre-ai-tools.git "$HOME/Calibre Library/.claude"
 "$HOME/Calibre Library/.claude/skills/calibre-library/scripts/calctl" status
 ```
+
+If the library already has a `.claude` folder, copy `skills/calibre-library` into its `skills` folder and
+add the rules from `CLAUDE.md` to your own.
 
 With Calibre closed, add the column used for collections, once per library:
 
@@ -34,6 +59,11 @@ With Calibre closed, add the column used for collections, once per library:
 ```
 
 In Calibre's "Check library" window, add `.claude`, `.agents` and `AGENTS.md` to the names to ignore.
+
+### Your own rules
+
+How you use series and topics is up to you. Copy `skills/calibre-library/assets/library.example.md` to
+`.claude/library.md` and edit it, or ask the agent to write it with you. Git ignores that file.
 
 ### Codex
 
@@ -56,10 +86,25 @@ cannot use this.
 
 - `CLAUDE.md`: ground rules for any AI session opened in the library, for Codex too
 - `skills/calibre-library/SKILL.md`: how the agent works, and the change format
-- `skills/calibre-library/readers.md`: what the Kobo and the Kindle need, and their Calibre settings
-- `skills/calibre-library/server-mode.md`: writing while Calibre is open
+- `skills/calibre-library/references/readers.md`: what a Kobo and a Kindle with Verso need, and their Calibre settings
+- `skills/calibre-library/references/server-mode.md`: writing while Calibre is open
+- `skills/calibre-library/assets/library.example.md`: a starting point for your own rules
 - `skills/calibre-library/scripts/calctl`: the tool
-- `skills/calibre-library/scripts/selftest.py`: end-to-end test on a throwaway library. Run it after
-  upgrading Calibre with `calibre-debug -e selftest.py`
 
 Plans and backups are kept outside the library, in `~/Library/Application Support/calctl`.
+
+## Development
+
+`calctl` relies on Calibre's internal code, so run the self-test after every change and after upgrading
+Calibre. It uses a throwaway library. Quit Calibre first, or it can only test half of the ways to write:
+
+```sh
+calibre-debug -e skills/calibre-library/scripts/selftest.py
+```
+
+GitHub Actions runs it for every pull request, and weekly against the newest Calibre, along with the
+checks in `.github/workflows/test.yml`.
+
+## License
+
+[GPL-3.0](LICENSE), the same license as Calibre, whose code `calctl` uses.

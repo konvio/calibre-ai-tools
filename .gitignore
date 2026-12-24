@@ -1,4 +1,12 @@
+# This is also a live .claude folder, so only the tooling is tracked. Personal files stay out.
+/*
+!/.github/
+!/.gitignore
+!/CLAUDE.md
+!/LICENSE
+!/README.md
+!/skills/
+/skills/*
+!/skills/calibre-library/
 __pycache__/
 .DS_Store
-settings.local.json
-worktrees/

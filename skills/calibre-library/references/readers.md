@@ -1,8 +1,7 @@
 # What each reader needs
 
-A book is ready for both readers when it has a title, a real author, a cover, at least one topic in
-`#collections`, and a series if its publisher has one (see "Where things belong" in SKILL.md). Find
-books that are not ready:
+A book is ready when it has a title, a real author, a cover, at least one topic in `#collections`, and a
+series if the owner's rules give it one. Find books that are not ready:
 
 ```sh
 calctl list --search 'not #collections:true or authors:"=Unknown" or cover:false'

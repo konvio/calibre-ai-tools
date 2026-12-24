@@ -40,6 +40,8 @@ def build_library(path):
     api.create_custom_column('state', 'State', 'enumeration', False, display={'enum_values': ['new', 'done']})
     epub = ROOT / 'x.epub'
     epub.write_bytes(b'PK\x05\x06' + b'\0' * 18)
+    (ROOT / 'new.epub').write_bytes(b'another file')
+    (ROOT / 'new.txt').write_text('text')
     for n in range(1, 13):
         mi = Metadata(f'Book {n}', ['Ann Author' if n % 2 else 'Bob Writer'])
         mi.tags = ['General', 'Old'] if n < 9 else []
@@ -133,6 +135,7 @@ def stop(p):
 def part_changes(e):
     """A broad change: planned, applied, verified and undone."""
     r = e.run('status')
+    e.check('status points to the rules file', 'Rules:    none yet' in r.out and '.claude/library.md' in r.out, r.out)
     e.check('status sees the library and can write', 'Writing:  available' in r.out and ('Content server' in r.out) == (e.mode == 'server'), r.out)
     original = e.books()
 
@@ -233,8 +236,15 @@ def part_commands(e):
     e.check('remove goes through and is reported', r.returncode == 0 and 'book removed: [11]' in r.out and 11 not in e.books(), r.out)
     r = e.run('run', '--', 'trash', 'restore', '11')
     e.check('removed book comes back from the trash', 11 in e.books() and (e.lib / json.loads(e.run('show', 11).stdout)[0]['files'][0]).is_file(), r.out)
-    for argv in (['trash', 'empty'], ['remove', '--permanent', '11'], ['remove_custom_column', '-f', 'pages'], ['set_metadata', '1', '-f', 'title:x']):
-        e.check(f'refused without approval: {" ".join(argv)}', e.run('run', '--', *argv).returncode == 1)
+    for argv in (['trash', 'empty'], ['remove', '--permanent', '11'], ['remove', '--perm', '11'], ['remove', '11', '--library-p', '/x'], ['remove_custom_column', '-f', 'pages'], ['set_metadata', '1', '-f', 'title:x'], ['add', '-m', 'overwrite', str(ROOT / 'new.epub')], ['add_format', '3', str(ROOT / 'new.epub')]):
+        r = e.run('run', '--', *argv)
+        e.check(f'refused without approval: {" ".join(argv)}', r.returncode == 1 and 'ERROR' in r.stderr, r.out)
+    book = e.lib / json.loads(e.run('show', 3).stdout)[0]['files'][0]
+    e.check('those refusals changed nothing', 11 in e.books() and book.read_bytes() == (ROOT / 'x.epub').read_bytes())
+    r = e.run('run', '--', 'add_format', '3', str(ROOT / 'new.txt'))
+    e.check('adding a new format needs no approval', r.returncode == 0 and e.books()[3]['formats'] == ['EPUB', 'TXT'], r.out)
+    r = e.run('run', '--permanent', '--', 'add_format', '3', str(ROOT / 'new.epub'))
+    e.check('replacing a file works once approved', r.returncode == 0 and book.read_bytes() == (ROOT / 'new.epub').read_bytes(), r.out)
 
     name = Path(e.run('backup').stdout.strip()).name
     saved = e.books()
@@ -287,7 +297,7 @@ def part_sandbox(e):
 
 
 WRITING = (part_changes, part_interruptions, part_commands)
-NOT_WRITING = (part_refusals, *([part_sandbox] if sys.platform == 'darwin' else []))
+NOT_WRITING = (part_refusals, part_sandbox)
 
 
 def run_part(mode, part):
