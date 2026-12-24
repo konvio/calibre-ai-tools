@@ -8,4 +8,7 @@ changes. Its tool, `calctl`, is the only way to
 write here: moving, renaming or editing files, or writing to `metadata.db`, breaks the link between
 Calibre's database and the books.
 
+Before every change to the library, show the user exactly what will change, old and new values, and
+wait for their yes.
+
 Put scratch files and reports outside this folder. Calibre reports unknown files as library errors.

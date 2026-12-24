@@ -27,11 +27,13 @@ needs `calctl` to run outside any sandbox your agent uses.
    EOF
    ```
 
-3. **Check the diff.** Every line must be something the user asked for. If you chose the books, names
-   or groupings yourself, show the user the diff and wait for a yes. A `WARNING` about side effects
-   always needs their yes.
+3. **Show the user.** Every line of the diff must be something they asked for. Then show them, before
+   anything is written: each book with its old and new values, how many books change, and any
+   `WARNING`. For a large plan, give the totals per series or topic, the exceptions, and offer the
+   full list. For covers, show the images. Wait for a yes to this plan. The request that led to the
+   plan is not that yes, and a new or changed plan needs a new one.
 4. **Apply.** `calctl apply PLAN_ID`. Done when it prints `Applied and verified`. Give the user the
-   undo command.
+   undo command, and say which readers need the books sent again ([readers.md](readers.md)).
 
 If it says Calibre is open, ask the user to quit it, then run the same `apply` again. The plan stays valid.
 
@@ -55,6 +57,12 @@ Codex. Inside a sandbox Calibre always looks closed, so `calctl` refuses to writ
 - `series` without `series_index` takes the next free number, in the order the ids are given. Give
   `series_index` to place a book next to others on its topic.
 - Search uses Calibre syntax: `tags:"=Java"` (exact), `title:rust`, `series:false` (none), `not #collections:true`.
+
+## Readers
+
+The library feeds a Kobo and a Kindle running Verso, where the user browses by series and by topic.
+Read [readers.md](readers.md) when you add books, change series, collections, covers or authors, or
+when something is missing or wrong on a reader.
 
 ## Where things belong
 
@@ -81,7 +89,8 @@ calctl run -- add_custom_column --is-multiple collections Collections text
 ## Other calibredb commands
 
 `calctl run -- COMMAND ...` runs anything else, with a backup before and a diff after, for example
-`run -- add "/path/book.epub"` or `run -- remove 42`. Ask before removing books. Removed books go to
+`run -- add "/path/book.epub"` or `run -- remove 42`. It writes at once, without a plan, so first tell
+the user which books it affects and what will change, and wait for a yes. The same goes for `restore`. Removed books go to
 Calibre's trash: `run -- trash restore 42`. Commands that destroy data for good need `--permanent`,
 and a clear yes from the user for that exact command.
 

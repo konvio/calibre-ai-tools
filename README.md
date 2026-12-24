@@ -1,11 +1,21 @@
 # AI tooling for a Calibre library
 
-Lets an AI agent, such as Claude Code or ChatGPT's Codex, manage a [Calibre](https://calibre-ebook.com) library safely:
-series, collections, tags, authors, identifiers and virtual libraries. This repository holds only the
-tooling. It contains no books and no library data.
+Lets an AI agent, such as Claude Code or ChatGPT's Codex, look after a
+[Calibre](https://calibre-ebook.com) library. It has three goals:
+
+1. **Manage the library**: series, collections, tags, authors, covers, identifiers and virtual libraries.
+2. **Give each reader the metadata it needs**, so series and topics show up on a Kobo and on a Kindle
+   running [Verso](https://github.com/ShaderCompilation/Verso).
+3. **Show before changing**: the agent presents the exact changes, old and new values, and waits for
+   your yes before anything is written to Calibre's database.
+
+This repository holds only the tooling. It contains no books and no library data.
+
+## How it works
 
 `calctl` wraps `calibredb`. It dry-runs every change on a snapshot and shows the exact diff, takes a
-backup, writes, verifies the result, and can undo it. It runs on the Python inside Calibre, so there
+backup, writes, verifies the result, and can undo it. Waiting for your yes is a rule in the agent's
+instructions. `calctl` itself does not ask. It runs on the Python inside Calibre, so there
 is nothing else to install. It has been tested on macOS with Calibre 9.21.
 
 ## Install
@@ -46,6 +56,7 @@ cannot use this.
 
 - `CLAUDE.md`: ground rules for any AI session opened in the library, for Codex too
 - `skills/calibre-library/SKILL.md`: how the agent works, and the change format
+- `skills/calibre-library/readers.md`: what the Kobo and the Kindle need, and their Calibre settings
 - `skills/calibre-library/server-mode.md`: writing while Calibre is open
 - `skills/calibre-library/scripts/calctl`: the tool
 - `skills/calibre-library/scripts/selftest.py`: end-to-end test on a throwaway library. Run it after
