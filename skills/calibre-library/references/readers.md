@@ -19,7 +19,8 @@ Calibre's Kobo driver writes the series and creates collections from `#collectio
 - **Preferences > Sending books to devices**: "Automatic management" updates books already on the Kobo at
   each connection. With "Manual management", a changed book must be sent again. Calibre locks this
   setting while a device is connected.
-- New books show their series and collections after the Kobo is ejected and connected a second time.
+- New books get their series only once the Kobo has imported them: eject it, let it finish, and connect it
+  again. This needs automatic management. With manual management that second connection writes nothing.
 - Automatic management takes the library's books out of collections made by hand on the Kobo, unless
   they are listed in "Ignore collections".
 - Do not name a topic `Im_Reading`, `Read`, `Closed`, `Shortlist` or `Archived`. The driver reserves them.
