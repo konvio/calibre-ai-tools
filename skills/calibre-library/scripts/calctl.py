@@ -998,17 +998,6 @@ def cmd_restore(lib, a):
     print('Restored.')
 
 
-def replaces_file(lib, opts, args):
-    """Whether add_format would write over a file. Calibre keeps no copy of the old one."""
-    if getattr(opts, 'as_extra_data_file', False):
-        return True
-    if len(args) < 2 or not args[0].isdigit():
-        return False  # calibredb will refuse this
-    with Snapshot(lib / 'metadata.db') as snap:
-        book = int(args[0])
-        return book in snap.api.all_book_ids() and Path(args[1]).suffix[1:].upper() in snap.formats(book)
-
-
 def cmd_run(lib, a):
     argv = a.argv[1:] if a.argv[:1] == ['--'] else a.argv
     if not argv or argv[0] not in COMMANDS:
@@ -1027,10 +1016,14 @@ def cmd_run(lib, a):
         or (name == 'remove' and opts.permanent)
         or (name == 'trash' and {'delete', 'empty'} & set(args))
         or (name == 'add' and opts.automerge == 'overwrite')
-        or (name == 'add_format' and opts.replace and replaces_file(lib, opts, args[1:]))
     )
     if destructive and not a.permanent:
         raise Fail(f'"{" ".join(argv)}" destroys data for good. Get a clear yes from the user, then add --permanent before "--".')
+    # Import plugins can change a file's format, by unpacking a zip for example, so only Calibre knows
+    # whether adding a file would replace one. It keeps no copy of the old file.
+    keep_old = name == 'add_format' and opts.replace and not a.permanent
+    if keep_old:
+        argv.insert(1, '--dont-replace')
     with exclusive():
         _, conn = need_connection(lib)
         if name in READ_ONLY:
@@ -1049,6 +1042,8 @@ def cmd_run(lib, a):
         })
         print('\nChanges in the library:' if diff else '\nNo changes in the library database. Book files are not compared.')
         print_diff(diff)
+        if rc and keep_old:
+            raise Fail('The file was not added. If the book already has one like it, replacing that destroys it for good. Get a clear yes from the user, then add --permanent before "--".')
         sys.exit(rc)
 
 

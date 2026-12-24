@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -42,6 +43,8 @@ def build_library(path):
     epub.write_bytes(b'PK\x05\x06' + b'\0' * 18)
     (ROOT / 'new.epub').write_bytes(b'another file')
     (ROOT / 'new.txt').write_text('text')
+    with zipfile.ZipFile(ROOT / 'archive.zip', 'w') as z:  # Calibre unpacks this and adds the EPUB
+        z.write(ROOT / 'new.epub', 'inside.epub')
     for n in range(1, 13):
         mi = Metadata(f'Book {n}', ['Ann Author' if n % 2 else 'Bob Writer'])
         mi.tags = ['General', 'Old'] if n < 9 else []
@@ -236,13 +239,18 @@ def part_commands(e):
     e.check('remove goes through and is reported', r.returncode == 0 and 'book removed: [11]' in r.out and 11 not in e.books(), r.out)
     r = e.run('run', '--', 'trash', 'restore', '11')
     e.check('removed book comes back from the trash', 11 in e.books() and (e.lib / json.loads(e.run('show', 11).stdout)[0]['files'][0]).is_file(), r.out)
-    for argv in (['trash', 'empty'], ['remove', '--permanent', '11'], ['remove', '--perm', '11'], ['remove', '11', '--library-p', '/x'], ['remove_custom_column', '-f', 'pages'], ['set_metadata', '1', '-f', 'title:x'], ['add', '-m', 'overwrite', str(ROOT / 'new.epub')], ['add_format', '3', str(ROOT / 'new.epub')]):
+    for argv in (['trash', 'empty'], ['remove', '--permanent', '11'], ['remove', '--perm', '11'], ['remove', '11', '--library-p', '/x'], ['remove_custom_column', '-f', 'pages'], ['set_metadata', '1', '-f', 'title:x'], ['add', '-m', 'overwrite', str(ROOT / 'new.epub')], ['add_format', '3', str(ROOT / 'new.epub')], ['add_format', '3', str(ROOT / 'archive.zip')]):
         r = e.run('run', '--', *argv)
         e.check(f'refused without approval: {" ".join(argv)}', r.returncode == 1 and 'ERROR' in r.stderr, r.out)
     book = e.lib / json.loads(e.run('show', 3).stdout)[0]['files'][0]
     e.check('those refusals changed nothing', 11 in e.books() and book.read_bytes() == (ROOT / 'x.epub').read_bytes())
     r = e.run('run', '--', 'add_format', '3', str(ROOT / 'new.txt'))
     e.check('adding a new format needs no approval', r.returncode == 0 and e.books()[3]['formats'] == ['EPUB', 'TXT'], r.out)
+    extra = ['add_format', '--as-extra-data-file', '3', str(ROOT / 'new.txt')]
+    e.check('an extra file is added once, not replaced', [e.run('run', '--', *extra).returncode for _ in range(2)] == [0, 1])
+    r = e.run('run', '--permanent', '--', 'add_format', '3', str(ROOT / 'archive.zip'))
+    e.check('replacing through an archive works once approved', r.returncode == 0 and book.read_bytes() == (ROOT / 'new.epub').read_bytes(), r.out)
+    book.write_bytes(b'yet another')
     r = e.run('run', '--permanent', '--', 'add_format', '3', str(ROOT / 'new.epub'))
     e.check('replacing a file works once approved', r.returncode == 0 and book.read_bytes() == (ROOT / 'new.epub').read_bytes(), r.out)
 
