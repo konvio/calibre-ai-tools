@@ -11,17 +11,15 @@ calctl list --search 'not #collections:true or authors:"=Unknown" or cover:false
 ```
 
 Readers only get metadata when Calibre sends a book or syncs. Files copied straight from the library
-folder do not carry it. The settings below belong to the user: tell them what to change in Calibre.
+folder do not carry it. The settings each reader needs, and how to check them, are in
+[calibre-settings.md](calibre-settings.md).
 
 ## Kobo (USB)
 
 Calibre's Kobo driver writes the series and creates collections from `#collections`.
 
-- **Configure this device**: "Collections columns" is `#collections`, and "Create collections" and "Set
-  series information" are ticked.
-- **Preferences > Sending books to devices**: "Automatic management" updates books already on the Kobo at
-  each connection. With "Manual management", a changed book must be sent again. Calibre locks this
-  setting while a device is connected.
+- With automatic metadata management, a change reaches the Kobo at the next connection. With manual, the
+  book must be sent again.
 - New books get their series only once the Kobo has imported them: eject it, let it finish, and connect it
   again. This needs automatic management. With manual management that second connection writes nothing.
 - Automatic management takes the library's books out of collections made by hand on the Kobo, unless
@@ -34,8 +32,6 @@ Calibre's Kobo driver writes the series and creates collections from `#collectio
 file. Its genres are the book's tags, so a plugboard fills the tags of the sent copy from `#collections`.
 The tags in the library stay as they are.
 
-- **Preferences > Metadata plugboards**: format `epub`, device `SMART_DEVICE_APP`, source template
-  `{#collections}`, destination field `tags`. Calibre keeps this in the library's database.
 - Send books with Calibre's wireless device connection, not Verso's upload page.
 - After a change, send the book again. Verso replaces the file and keeps the reading position. It
   ignores updates that come without the file.
