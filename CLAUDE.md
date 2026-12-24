@@ -12,5 +12,5 @@ wait for their yes.
 
 Put scratch files and reports outside the library folder. Calibre reports unknown files as library errors.
 
-When you change the tooling itself, run the checks under "Development" in `README.md`. This repository is
-for everyone's use: rules for one library belong in `library.md`, which Git ignores.
+When you change the tooling itself, run the checks under "Development" in `README.md`. Others use
+this repository as a template, so rules for one library belong in `library.md`, which Git ignores.

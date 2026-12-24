@@ -1,16 +1,18 @@
 # AI tooling for a Calibre library
 
-Lets an AI agent, such as Claude Code or ChatGPT's Codex, look after a
-[Calibre](https://calibre-ebook.com) library. It has three goals:
+Created for personal use: it lets an AI agent, such as Claude Code or ChatGPT's Codex, look after a
+[Calibre](https://calibre-ebook.com) library that is read on a Kobo and on a Kindle running
+[Verso](https://github.com/ShaderCompilation/Verso).
+
+**You can use it as a template for any device.** Open your Calibre library folder, start your agent there,
+and tell it to follow this template. See [Install](#install).
+
+It has three goals:
 
 1. **Manage the library**: series, collections, tags, authors, covers, identifiers and virtual libraries.
 2. **Give each reader the metadata it needs**, so series and topics show up on the device.
 3. **Show before changing**: the agent presents the exact changes, old and new values, and waits for
    your yes before anything is written to Calibre's database.
-
-It is built mainly for two readers: a Kobo, and a Kindle running
-[Verso](https://github.com/ShaderCompilation/Verso). You can adapt it to any other device, because only
-the reader guide and your own rules mention devices. See [Your rules and readers](#your-rules-and-readers).
 
 This repository holds only the tooling. It contains no books and no library data, and it is not
 affiliated with Calibre, Kobo, Amazon or Verso.
@@ -44,8 +46,30 @@ Backups cover Calibre's database, not the book files, so keep your own backup of
 
 ## Install
 
-Clone it as the `.claude` folder of your library, then open Claude Code in the library folder. If your
-library is somewhere else, change the path:
+### Ask your agent
+
+1. Go to your Calibre library, the folder that contains `metadata.db`, and start your agent there. For
+   Codex, type `codex` instead of `claude`:
+
+   ```sh
+   cd "$HOME/Calibre Library"
+   claude
+   ```
+
+2. Tell it to follow this template, and name your device:
+
+   > Set up this Calibre library by following the template at
+   > https://github.com/konvio/calibre-ai-tools. I read on a [your device].
+   > Show me each step before you do it.
+
+3. When it is done, start a new session in the same folder, so that it loads the rules and the skill.
+
+The agent follows the steps below. You can also do them yourself.
+
+### Steps
+
+Clone this repository as the `.claude` folder of your library. If your library is somewhere else, change
+the path:
 
 ```sh
 git clone https://github.com/konvio/calibre-ai-tools.git "$HOME/Calibre Library/.claude"
@@ -72,8 +96,8 @@ to write it with you. Git ignores that file.
 The setup for a Kobo and for a Kindle with Verso is in the
 [reader guide](skills/calibre-library/references/readers.md) and the list of
 [Calibre settings](skills/calibre-library/references/calibre-settings.md). For any other device, name it
-to the agent. It follows the steps under "Another device" in the reader guide: find out where the device reads series and topics
-from, try a few books, and save what works in your `library.md`.
+to the agent. It follows the steps under "Another device" in the reader guide: find out where the device
+reads series and topics from, try a few books, and save what works in your `library.md`.
 
 ### Codex
 
