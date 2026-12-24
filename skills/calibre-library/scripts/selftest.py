@@ -30,6 +30,7 @@ WORKERS = 4
 def build_library(path):
     from calibre.db.legacy import LibraryDatabase
     from calibre.ebooks.metadata.book.base import Metadata
+    from calibre.utils.img import create_canvas, image_to_data
 
     path.mkdir(parents=True)
     db = LibraryDatabase(str(path), is_second_db=True)
@@ -48,6 +49,9 @@ def build_library(path):
         api.add_format(bid, 'EPUB', str(epub), run_hooks=False)
     # Not possible through calibredb, but possible in the GUI: one author with "and" in the name
     api.set_field('authors', {12: ['Smith and Sons']})
+    for name, size in (('old', (60, 90)), ('new', (120, 180))):
+        (ROOT / f'{name}.jpg').write_bytes(image_to_data(create_canvas(*size, '#336699'), fmt='JPEG'))
+    api.set_cover({8: (ROOT / 'old.jpg').read_bytes()})
     db.close()
 
 
@@ -89,7 +93,7 @@ class Env:
 
 FIELDS = (
     'title title_sort authors author_sort series series_index tags publisher languages rating comments '
-    'identifiers pubdate folder formats #collections #pages #state'
+    'identifiers pubdate cover folder formats #collections #pages #state'
 ).split()
 
 
@@ -141,6 +145,7 @@ def part_changes(e):
         {'books': 7, 'remove': {'tags': ['general'], 'identifiers': ['isbn']}, 'set': {'#pages': 321, '#state': 'done'}},
         {'rename': 'tags', 'from': 'Old', 'to': ['New', 'Shiny']},
         {'books': 'title:"=Book 9"', 'add': {'#collections': ['AI']}},
+        {'books': 8, 'set': {'cover': str(ROOT / 'new.jpg'), 'title': 'Covered'}},
         {'virtual_library': 'AI shelf', 'search': '#collections:"=AI"'},
         {'saved_search': 'untagged', 'search': 'tags:false'},
     )
@@ -157,6 +162,8 @@ def part_changes(e):
     e.check('custom columns are set', b[6]['#collections'] == ['AI', 'To read'] and b[7]['#pages'] == 321 and b[7]['#state'] == 'done', b[7])
     e.check('tag split into two', b[1]['tags'] == ['General', 'New', 'Shiny'], b[1])
     e.check('comments and stars survive', b[5]['comments'] == '<p>Line one\nline: two & 50%</p>' and b[5]['rating'] == 4.5 and b[5]['languages'] == ['fra'], b[5])
+    cover = e.lib / b[8]['folder'] / 'cover.jpg'
+    e.check('new cover is on disk', b[8]['cover'].startswith('120x180-') and cover.read_bytes() == (ROOT / 'new.jpg').read_bytes(), b[8])
     e.check('applying twice is refused', e.run('apply', p.id).returncode == 1)
     r = e.run('undo', p.id)
     uid = next((x.split()[-1] for x in r.stdout.splitlines() if x.startswith('Apply with')), None)
@@ -164,6 +171,8 @@ def part_changes(e):
     r = e.run('apply', uid)
     after = e.books()
     e.check('undo restores everything exactly', r.returncode == 0 and after == original, r.out + str([(k, f, original[k][f], after[k][f]) for k in original for f in FIELDS if original[k][f] != after[k][f]]))
+    cover = e.lib / after[8]['folder'] / 'cover.jpg'
+    e.check('undo brings the old cover back', cover.read_bytes() == (ROOT / 'old.jpg').read_bytes())
     r = e.run('status')
     e.check('undo removes the searches too', 'Virtual libraries: none' in r.out and 'Saved searches: none' in r.out, r.out)
 
@@ -181,6 +190,8 @@ def part_refusals(e):
         'bad enum value': {'books': 1, 'set': {'#state': 'maybe'}},
         'text where a list belongs': {'books': 1, 'set': {'tags': 'Go'}},
         'renaming something absent': {'rename': 'tags', 'from': 'Nope', 'to': 'x'},
+        'cover that is not an image': {'books': 1, 'set': {'cover': __file__}},
+        'cover that does not exist': {'books': 1, 'set': {'cover': '/nope.jpg'}},
         'misspelled key': {'books': 1, 'set': {'series': 'x'}, 'serch': 'y'},
     }
     with ThreadPoolExecutor(WORKERS) as pool:
@@ -249,11 +260,37 @@ def part_commands(e):
         e.check('a server with a copy of the library is not trusted', 'not available' in r.out and 'different library' in r.out, r.out)
 
 
-PARTS = (part_changes, part_refusals, part_interruptions, part_commands)
+def part_sandbox(e):
+    """Inside an agent's sandbox, such as Codex's, Calibre always looks closed. Writing must be refused."""
+    p = e.plan({'books': 1, 'set': {'series': 'Boxed'}})
+    temp = Path(os.environ.get('TMPDIR', '/tmp')).resolve()
+    rules = e.lib.parent / 'sandbox.sb'
+    strict = '(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (literal "/dev/null"))'
+
+    def boxed(*args, stdin=None, writable=True):
+        rules.write_text(strict + (f'(allow file-write* (subpath "{e.lib}") (subpath "{temp}"))' if writable else ''))
+        return subprocess.run(['/usr/bin/sandbox-exec', '-f', str(rules), str(CALCTL), *args], input=stdin, capture_output=True, text=True, env=e.env)
+
+    r = boxed('list', '--search', 'title:"=Book 1"')
+    e.check('reading works in a sandbox', r.returncode == 0 and 'Book 1' in r.stdout, r.stderr)
+    r = boxed('status')
+    e.check('status explains the sandbox', "not from here" in r.stdout, r.stdout + r.stderr)
+    r = boxed('plan', '-', stdin='{"changes": [{"books": 2, "set": {"series": "x"}}]}')
+    e.check('planning explains itself', r.returncode == 1 and 'outside it' in r.stderr and 'Traceback' not in r.stderr, r.stderr)
+    for args in (['apply', p.id], ['run', '--', 'remove', '2']):
+        r = boxed(*args)
+        e.check(f'refused in a sandbox: {args[0]}', r.returncode == 1 and 'sandbox' in r.stderr and 'Traceback' not in r.stderr, r.stderr)
+    r = boxed('status', writable=False)
+    e.check('a read-only sandbox gets an explanation', r.returncode == 1 and 'outside it' in r.stderr and 'Traceback' not in r.stderr, r.stderr)
+    b = e.books()
+    e.check('nothing was written from the sandbox', b[1]['series'] is None and 2 in b)
 
 
-def run_part(mode, number):
-    part = PARTS[number]
+WRITING = (part_changes, part_interruptions, part_commands)
+NOT_WRITING = (part_refusals, *([part_sandbox] if sys.platform == 'darwin' else []))
+
+
+def run_part(mode, part):
     name = part.__name__[5:]
     e = None
     try:
@@ -265,7 +302,7 @@ def run_part(mode, number):
     finally:
         if e:
             stop(e.server)
-    print(f'\n{mode} mode, {name}', *lines, sep='\n', flush=True)
+    print(f'\n{name}, {mode} writing', *lines, sep='\n', flush=True)
     return failed
 
 
@@ -276,11 +313,12 @@ def main():
     failed = 0
     try:
         build_library(TEMPLATE)
+        jobs = [('server', p) for p in WRITING] + [('no', p) for p in NOT_WRITING]
         with SingleInstance('db') as free, ThreadPoolExecutor(WORKERS) as pool:
-            failed += sum(pool.map(lambda n: run_part('server', n), range(len(PARTS))))
+            failed += sum(pool.map(lambda j: run_part(*j), jobs))
         if free:
             # Direct writes all need Calibre's one global lock, so these parts take turns
-            failed += sum(run_part('direct', n) for n in range(len(PARTS)))
+            failed += sum(run_part('direct', p) for p in WRITING)
         else:
             print('\nCalibre is open, so direct mode was skipped. Quit it and run this again to test that too.')
     finally:

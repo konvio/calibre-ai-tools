@@ -12,6 +12,8 @@ How it stays safe:
 import argparse
 import contextlib
 import fcntl
+import functools
+import hashlib
 import io
 import json
 import os
@@ -33,18 +35,20 @@ from calibre.ebooks.metadata import title_sort
 from calibre.ebooks.metadata.book.base import field_from_string
 from calibre.utils.config import prefs
 from calibre.utils.date import is_date_undefined
+from calibre.utils.imghdr import identify
 from calibre.utils.localization import canonicalize_lang
 from calibre.utils.lock import SingleInstance
 
 KEEP_BACKUPS = 50
 WRITABLE = (
     'title', 'title_sort', 'authors', 'author_sort', 'series', 'series_index', 'tags', 'publisher',
-    'languages', 'rating', 'comments', 'identifiers', 'pubdate',
+    'languages', 'rating', 'comments', 'identifiers', 'pubdate', 'cover',
 )
 ORDERED = {'authors', 'languages'}  # lists whose order carries meaning
 DERIVED = {'folder'}  # Calibre computes these, so they are shown but never compared
 
 READ_ONLY = {'list', 'search', 'show_metadata', 'custom_columns', 'list_categories', 'fts_search', 'export', 'catalog'}
+TOOLING = '.claude,.agents,AGENTS.md'  # our own files in the library folder, for check_library to skip
 PLAN_ONLY = {'set_metadata', 'set_custom', 'items', 'virtual_libraries', 'saved_searches'}
 
 
@@ -69,7 +73,7 @@ def state_dir():
     # Kept outside the library: Calibre owns that folder and flags files it does not know
     root = os.environ.get('CALCTL_STATE') or '~/Library/Application Support/calctl'
     d = Path(root).expanduser()
-    for sub in ('plans', 'backups'):
+    for sub in ('plans', 'backups', 'covers'):
         (d / sub).mkdir(parents=True, exist_ok=True)
     return d
 
@@ -170,18 +174,41 @@ def make_backup(lib, reason):
     return dest
 
 
+@functools.lru_cache(maxsize=None)
+def _cover_name(path, mtime, size):
+    data = Path(path).read_bytes()
+    fmt, w, h = identify(data)
+    return f'{w}x{h}-{hashlib.sha256(data).hexdigest()[:16]}' if fmt else None
+
+
+def cover_name(path):
+    """Identifies a cover by size and content, like 1400x1768-0f3a... None if it is not an image."""
+    st = os.stat(path)
+    return _cover_name(str(path), st.st_mtime_ns, st.st_size)
+
+
+def keep_cover(path):
+    """Copy a cover into the state folder, so plans and undo do not depend on the original file."""
+    dest = state_dir() / 'covers' / f'{cover_name(path)}.jpg'
+    if not dest.exists():
+        shutil.copyfile(path, dest)
+    return dest
+
+
 class Snapshot:
     """A private copy of the database, opened with Calibre's own code."""
 
     is_remote = False
 
-    def __init__(self, dbfile):
+    def __init__(self, dbfile, lib=None):
+        self.lib = Path(lib or Path(dbfile).parent)
         self.tmp = tempfile.mkdtemp(prefix='calctl-')
         copy_db(dbfile, os.path.join(self.tmp, 'metadata.db'))
         self.library_path = self.tmp
         self.db = LibraryDatabase(self.tmp, is_second_db=True)
         self.api = self.db.new_api
         self.fm = self.api.field_metadata
+        self.folders = {b: self.api.field_for('path', b) for b in self.api.all_book_ids()}
 
     def __enter__(self):
         return self
@@ -240,7 +267,8 @@ class Snapshot:
         return None if v == '' else v
 
     def book(self, bid):
-        s = {f: self.value(f, bid) for f in WRITABLE}
+        s = {f: self.value(f, bid) for f in WRITABLE if f != 'cover'}
+        s['cover'] = self.cover(bid)
         for f in self.custom_fields():
             s[f] = self.value(f, bid)
             if self.fm[f]['datatype'] == 'series':
@@ -250,6 +278,12 @@ class Snapshot:
         s['folder'] = self.value('folder', bid)
         s['formats'] = self.formats(bid)
         return s
+
+    def cover(self, bid):
+        # The snapshot only has covers set on it. All others are still in the library.
+        for folder in (Path(self.tmp, self.api.field_for('path', bid)), self.lib / self.folders.get(bid, '')):
+            if (folder / 'cover.jpg').is_file():
+                return cover_name(folder / 'cover.jpg')
 
     def state(self):
         return {
@@ -443,12 +477,17 @@ class Compiler:
         fields, cleared, want = [], [], {}
         for f, v in values.items():
             raw = self.raw(f, v)
+            if f == 'cover':  # Calibre may convert or shrink it, so only the dry run knows the result
+                if cover_name(raw) != cur['cover']:
+                    fields += ['-f', f'cover:{raw}']
+                    self.requested.add(('book', bid, 'cover'))
+                continue
             want[f] = self.canonical(f, raw)
             if f.startswith('#') and raw == '':
                 cleared.append(f)
             else:
                 fields += ['-f', f'{f}:{raw}']
-        if all(cur[f] == w for f, w in want.items()):
+        if all(cur[f] == w for f, w in want.items()) and ('book', bid, 'cover') not in self.requested:
             return  # already in place
         if fields:
             self.emit('set_metadata', *fields, '--', str(bid))
@@ -465,8 +504,13 @@ class Compiler:
         """The text form calibredb expects for a value. '' clears the field."""
         m = self.snap.meta(field)
         dt = m['datatype']
+        if field == 'cover' and v:
+            p = Path(str(v)).expanduser()
+            if not p.is_file() or not cover_name(p):
+                raise Fail(f'cover must be the path of an image file, not {v!r}')
+            return str(keep_cover(p))
         if v is None or v == [] or v == {} or v == '':
-            if field in ('title', 'authors', 'title_sort', 'author_sort') or self.snap.is_index(field):
+            if field in ('cover', 'title', 'authors', 'title_sort', 'author_sort') or self.snap.is_index(field):
                 raise Fail(f'{field} cannot be emptied')
             return '0' if field == 'rating' else ''
         if field == 'identifiers':
@@ -655,8 +699,39 @@ def find_server(lib):
     return None, f'the server at {url} is serving a different library'
 
 
+def lock_is_visible():
+    """Whether we use the same lock file as the Calibre app.
+
+    Calibre picks the first folder it can write to. In an agent's sandbox that is a different folder,
+    so Calibre looks closed, to calibredb as well, even while it is running.
+    """
+    try:
+        from calibre.utils.lock import singleinstance_path
+    except ImportError:
+        return True  # this platform does not use a lock file
+
+    def allowed(d):  # by file permissions alone, which a sandbox does not change
+        try:
+            st = os.stat(d)
+        except OSError:
+            return False
+        shift = 6 if st.st_uid == os.geteuid() else 3 if st.st_gid in os.getgroups() else 0
+        return st.st_mode >> shift & 7 == 7
+
+    usual = next((d for d in ('/Library/Caches', '/var/lock', os.path.expanduser('~')) if allowed(d)), None)
+    try:
+        return usual is None or os.path.dirname(singleinstance_path('db')) == usual
+    except OSError:
+        return False
+
+
+SANDBOXED = "this command runs in the agent's sandbox, which hides whether Calibre is open"
+
+
 def connect(lib):
-    """(mode, calibredb arguments, reason). Mode is direct, server or blocked."""
+    """(mode, calibredb arguments, reason). Mode is direct, server, blocked or sandboxed."""
+    if not lock_is_visible():
+        return 'sandboxed', None, SANDBOXED
     with SingleInstance('db') as free:
         if free:
             return 'direct', ['--library-path', str(lib)], None
@@ -666,6 +741,8 @@ def connect(lib):
 
 def need_connection(lib):
     mode, conn, why = connect(lib)
+    if mode == 'sandboxed':
+        raise Fail(f'Nothing was changed: {why}. Run the same command again outside the sandbox, with the user\'s approval.')
     if mode == 'blocked':
         raise Fail(f'{why}, so changes cannot be written safely. Ask the user to quit Calibre (Cmd+Q), then run this again. Nothing was changed.')
     return mode, conn
@@ -715,6 +792,9 @@ def cmd_apply(lib, a):
 
         plan.update(backup=str(make_backup(lib, 'before-apply')), status='applying', error=None)
         plan['progress'] += skip
+        for e in plan['diff']:
+            if e['field'] == 'cover' and before['books'][e['name']]['cover'] == e['before'] and e['before']:
+                keep_cover(lib / before['books'][e['name']]['folder'] / 'cover.jpg')
         save_plan(plan)
         try:
             for i, argv in enumerate(todo[skip:]):
@@ -786,6 +866,11 @@ def cmd_undo(lib, a):
             continue
         if cur != e['after']:
             skipped.append(e)
+        elif e['field'] == 'cover':
+            if e['before']:
+                sets.setdefault(k[1], {})['cover'] = str(state_dir() / 'covers' / f'{e["before"]}.jpg')
+            else:
+                print(f'[{k[1]}] {e["title"]}: had no cover before. Calibre cannot remove one, so the new cover stays.\n')
         elif e['kind'] == 'book':
             if not (e['field'].endswith('_index') and e['before'] is None):
                 sets.setdefault(k[1], {})[k[2]] = e['before']
@@ -851,6 +936,7 @@ def cmd_status(lib, a):
         'direct': 'available (Calibre is closed)',
         'server': 'available (through the Content server of the running Calibre)',
         'blocked': f'not available. {why}. Quit Calibre to write.',
+        'sandboxed': f'not from here: {why}. Run outside the sandbox to write.',
     }[mode])
     with Snapshot(lib / 'metadata.db') as snap:
         s = snap.state()
@@ -883,7 +969,7 @@ def cmd_restore(lib, a):
     if (src / 'library.txt').read_text() != str(lib):
         raise Fail(f'That backup belongs to another library: {(src / "library.txt").read_text()}')
     check_db(src / 'metadata.db')
-    with Snapshot(lib / 'metadata.db') as x, Snapshot(src / 'metadata.db') as y:
+    with Snapshot(lib / 'metadata.db') as x, Snapshot(src / 'metadata.db', lib) as y:
         print_diff(diff_states(x.state(), y.state()))
         missing = [f for b in y.api.all_book_ids() for f in y.files(b) if not (lib / f).exists()]
     if missing:
@@ -891,6 +977,8 @@ def cmd_restore(lib, a):
     if not a.yes:
         print('\nThis is what restoring would change. Run again with --yes to do it. Prefer "undo" for a single change.')
         return
+    if not lock_is_visible():
+        need_connection(lib)
     with exclusive(), SingleInstance('db') as free:  # holding Calibre's own lock keeps it from starting meanwhile
         if not free:
             raise Fail('Quit Calibre first. Nothing was changed.')
@@ -909,6 +997,8 @@ def cmd_run(lib, a):
     if any(x.startswith(('--with-library', '--library-path')) for x in argv):
         raise Fail('The library is chosen automatically, so leave out --with-library.')
     name = argv[0]
+    if name == 'check_library' and not any(x.startswith(('-n', '--ignore_names')) for x in argv):
+        argv += ['-n', TOOLING]
     if name in PLAN_ONLY:
         raise Fail(f'Use "calctl plan" instead of {name}: it shows a diff, verifies the result and can be undone.')
     destructive = (
@@ -975,6 +1065,10 @@ def main():
     except Fail as e:
         sys.stdout.flush()
         print(f'ERROR: {e}', file=sys.stderr)
+        sys.exit(1)
+    except OSError as e:
+        sys.stdout.flush()
+        print(f'ERROR: {e}. In a sandbox, run the same command again outside it, with the user\'s approval.', file=sys.stderr)
         sys.exit(1)
 
 
