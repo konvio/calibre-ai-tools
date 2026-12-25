@@ -242,6 +242,13 @@ def part_commands(e):
     for argv in (['trash', 'empty'], ['remove', '--permanent', '11'], ['remove', '--perm', '11'], ['remove', '11', '--library-p', '/x'], ['remove_custom_column', '-f', 'pages'], ['set_metadata', '1', '-f', 'title:x'], ['add', '-m', 'overwrite', str(ROOT / 'new.epub')], ['add_format', '3', str(ROOT / 'new.epub')], ['add_format', '3', str(ROOT / 'archive.zip')]):
         r = e.run('run', '--', *argv)
         e.check(f'refused without approval: {" ".join(argv)}', r.returncode == 1 and 'ERROR' in r.stderr, r.out)
+    if e.mode == 'direct':  # Calibre does not offer this check through its server
+        (e.lib / 'AGENTS.md').write_text('rules')
+        (e.lib / 'stray').mkdir()
+        r = e.run('run', '--', 'check_library')
+        e.check('check_library reports stray files, but not the agent tooling', r.returncode == 0 and 'stray' in r.out and 'AGENTS.md' not in r.out, r.out)
+        (e.lib / 'AGENTS.md').unlink()
+        (e.lib / 'stray').rmdir()
     book = e.lib / json.loads(e.run('show', 3).stdout)[0]['files'][0]
     e.check('those refusals changed nothing', 11 in e.books() and book.read_bytes() == (ROOT / 'x.epub').read_bytes())
     r = e.run('run', '--', 'add_format', '3', str(ROOT / 'new.txt'))

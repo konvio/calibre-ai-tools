@@ -97,7 +97,8 @@ the user which books it affects and what will change, and wait for a yes. The sa
 Calibre's trash: `run -- trash restore 42`. Commands that destroy data for good, or
 overwrite a book file, need `--permanent` and a clear yes from the user for that exact command.
 
-`run -- check_library` looks for missing and stray files. It skips the agent tooling.
+`run -- check_library` looks for missing and stray files. It skips the agent tooling, and
+needs Calibre closed.
 
 Changes live in Calibre's database, not inside the EPUB files. `run -- embed_metadata ID` writes them
 into the files; do that only when asked.

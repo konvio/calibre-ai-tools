@@ -1007,7 +1007,7 @@ def cmd_run(lib, a):
     opts, args = option_parser_for(name, argv[1:])().parse_args(['calibredb', *argv[1:]])
     if opts.library_path:
         raise Fail('The library is chosen automatically, so leave out --with-library.')
-    if name == 'check_library' and not opts.ignore_names:
+    if name == 'check_library' and not opts.names:
         argv += ['-n', TOOLING]
     if name in PLAN_ONLY:
         raise Fail(f'Use "calctl plan" instead of {name}: it shows a diff, verifies the result and can be undone.')
